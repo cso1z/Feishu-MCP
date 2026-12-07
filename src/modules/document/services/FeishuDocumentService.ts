@@ -240,16 +240,21 @@ export class FeishuDocumentService extends FeishuBaseApiService {
       const normalizedDocId = ParamUtils.processDocumentId(documentId);
       const endpoint = `/docx/v1/documents/${normalizedDocId}/blocks`;
       let pageToken = '';
-      let allBlocks: any[] = [];
+      const allBlocks: any[] = [];
+      const cursors=new Set<string>();
+      let hasMore: boolean;
 
       do {
         const params: any = { page_size: pageSize, document_revision_id: -1 };
         if (pageToken) params.page_token = pageToken;
 
         const response = await this.get(endpoint, params);
-        allBlocks = [...allBlocks, ...(response.items || [])];
+        allBlocks.push(...(response.items || []));
         pageToken = response.page_token;
-      } while (pageToken);
+        hasMore = response.has_more;
+        if (hasMore && (!pageToken || cursors.has(pageToken))) throw new Error('Missing or repeated document cursor.');
+        cursors.add(pageToken);
+      } while (hasMore);
 
       return allBlocks;
     } catch (error) {

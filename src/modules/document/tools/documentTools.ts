@@ -1,3 +1,5 @@
+import { logTool } from '../../tableTools.js';
+import { z } from 'zod';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { formatErrorMessage } from '../../../utils/error.js';
 import { FeishuApiService } from '../../../services/feishuApiService.js';
@@ -11,7 +13,6 @@ import {
   searchDocuments,
 } from '../toolApi/documentToolApi.js';
 import {
-  WIKI_NOTE,
   errorResponse,
 } from './toolHelpers.js';
 import {
@@ -96,7 +97,7 @@ export function registerDocumentTools(server: McpServer, feishuService: FeishuAp
 
   server.tool(
     'get_feishu_document_info',
-    'Retrieves basic information about a Feishu document or Wiki node. Supports both regular documents (via document ID/URL) and Wiki documents (via Wiki URL/token). Use this to verify a document exists, check access permissions, or get metadata like title, type, and creation information. For Wiki documents, returns complete node information including documentId (obj_token) for document editing operations, and space_id and node_token for creating child nodes.',
+    'Identify a Docx, Wiki, Sheets or Base link. Wiki resolves obj_type and obj_token. Direct table URLs are parsed locally, not permission-checked.',
     {
       documentId: DocumentIdOrWikiIdSchema,
       documentType: DocumentTypeSchema,
@@ -114,16 +115,21 @@ export function registerDocumentTools(server: McpServer, feishuService: FeishuAp
 
   server.tool(
     'get_feishu_document_blocks',
-    'Retrieves the block hierarchy of a Feishu document, including block IDs, types, and content. ' + WIKI_NOTE,
+    'Read Docx or Wiki. Use text for bounded reading, attachments for file.token and file.name, raw for editing blocks.',
     {
       documentId: DocumentIdSchema,
+      mode:z.enum(['raw','text','attachments']).optional(),
+      offset:z.number().int().nonnegative().optional(),
+      limit:z.number().int().min(1).max(32000).optional(),
     },
-    async ({ documentId }) => {
+    async ({ documentId, ...options }) => {
+      const start=Date.now();
       try {
-        const responseText = await getDocumentBlocks(documentId, feishuService);
+        const responseText = await getDocumentBlocks(documentId, feishuService, options);
+        logTool('get_feishu_document_blocks','ok',{ms:Date.now()-start,mode:options.mode??'raw',bytes:Buffer.byteLength(responseText)});
         return { content: [{ type: 'text', text: responseText }] };
       } catch (error) {
-        Logger.error(`获取飞书文档块失败:`, error);
+        logTool('get_feishu_document_blocks','failed',{ms:Date.now()-start});
         return errorResponse(`获取飞书文档块失败: ${formatErrorMessage(error)}`);
       }
     }

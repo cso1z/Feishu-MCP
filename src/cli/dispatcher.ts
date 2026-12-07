@@ -1,3 +1,6 @@
+import { transferTools } from '../modules/transfer/tools.js';
+import { sheetsTools } from '../modules/sheets/tools.js';
+import { bitableTools } from '../modules/bitable/tools.js';
 import { FeishuApiService } from '../services/feishuApiService.js';
 import {
   UserContextManager,
@@ -42,10 +45,16 @@ type ToolHandler = (params: any, svc: FeishuApiService) => Promise<any>;
 async function getImageResourceAsBase64(
   mediaId: string,
   extra: string,
-  svc: FeishuApiService
+  svc: FeishuApiService,
+  thumbnail?:number
 ): Promise<{ base64: string }> {
   const result = await getImageResource(mediaId, extra, svc);
   const buf = result instanceof Buffer ? result : Buffer.from((result as any).data);
+  if(thumbnail!==undefined){
+    if(!Number.isInteger(thumbnail)||thumbnail<64||thumbnail>1600) throw new Error('thumbnail must be 64..1600.');
+    const {preview}=await import('../modules/transfer/preview.js');
+    return {base64:(await preview(buf,'image',0,thumbnail)).toString('base64')};
+  }
   return { base64: buf.toString('base64') };
 }
 
@@ -72,6 +81,9 @@ interface ModuleToolMap {
  * 按模块组织的工具注册表，与 src/modules 目录划分保持一致
  */
 const MODULE_REGISTRY: Record<string, ModuleToolMap> = {
+  transfer: { authType: 'tenant', tools: Object.fromEntries(transferTools.map(tool => [tool.name, tool.execute])) },
+  sheets: { authType: 'tenant', tools: Object.fromEntries(sheetsTools.map(tool => [tool.name, tool.execute])) },
+  bitable: { authType: 'tenant', tools: Object.fromEntries(bitableTools.map(tool => [tool.name, tool.execute])) },
   document: {
     authType: 'tenant',
     tools: {
@@ -79,12 +91,12 @@ const MODULE_REGISTRY: Record<string, ModuleToolMap> = {
       import_markdown_to_feishu_document: (p, s) =>
         importMarkdownToFeishuDocument(p, s, { runtimeMode: 'cli' }),
       get_feishu_document_info:       (p, s) => getDocumentInfo(p, s),
-      get_feishu_document_blocks:     (p, s) => getDocumentBlocks(p.documentId, s),
+      get_feishu_document_blocks:     (p, s) => getDocumentBlocks(p.documentId, s, p),
       search_feishu_documents:        (p, s) => searchDocuments(p, s),
       batch_update_feishu_block_text: (p, s) => batchUpdateBlockText(p, s),
       batch_create_feishu_blocks:     (p, s) => batchCreateBlocks(p, s),
       delete_feishu_document_blocks:  (p, s) => deleteDocumentBlocks(p, s),
-      get_feishu_image_resource:      (p, s) => getImageResourceAsBase64(p.mediaId, p.extra ?? '', s),
+      get_feishu_image_resource:      (p, s) => getImageResourceAsBase64(p.mediaId, p.extra ?? '', s, p.thumbnail),
       upload_and_bind_image_to_block: (p, s) => uploadAndBindImageToBlock(p, s),
       create_feishu_table:            (p, s) => createTable(p, s),
       get_feishu_whiteboard_content:  (p, s) => getWhiteboardContentSafe(p.whiteboardId, s),

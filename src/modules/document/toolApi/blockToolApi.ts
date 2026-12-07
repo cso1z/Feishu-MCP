@@ -134,7 +134,7 @@ export async function getImageResource(
   extra: string,
   api: FeishuApiService
 ): Promise<Buffer> {
-  Logger.info(`getImageResource invoked: mediaId=${mediaId}`);
+  if (!/^[\w-]+$/.test(mediaId)) throw new Error('Invalid image token.');
 
   return api.getImageResource(mediaId, extra);
 }
@@ -166,7 +166,8 @@ export async function uploadAndBindImageToBlock(
         uploadResult.file_token
       );
 
-      const { client_token: _ct, ...blockResult } = (setContentResult as any)?.block ?? {};
+      const blockResult = { ...(setContentResult as any)?.block };
+      delete blockResult.client_token;
       results.push({
         blockId,
         fileToken: uploadResult.file_token,

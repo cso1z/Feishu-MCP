@@ -1,6 +1,6 @@
 {
   "name": "get_feishu_document_info",
-  "description": "Retrieves basic information about a Feishu document or Wiki node. Supports both regular documents (via document ID/URL) and Wiki documents (via Wiki URL/token). Use this to verify a document exists, check access permissions, or get metadata like title, type, and creation information. For Wiki documents, returns complete node information including documentId (obj_token) for document editing operations, and space_id and node_token for creating child nodes.",
+  "description": "Identify a Docx, Wiki, Sheets or Base link. Wiki resolves obj_type and obj_token. Direct table URLs are parsed locally, not permission-checked.",
   "arguments": {
     "type": "object",
     "properties": {

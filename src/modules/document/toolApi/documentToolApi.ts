@@ -384,7 +384,7 @@ function deriveTitleFromMarkdown(markdown: string): string {
 
 function sanitizeFileNameBase(name: string): string {
   return name
-    .replace(/[<>:"/\\|?*\u0000-\u001F]+/g, '-')
+    .replace(/[<>:"/\\|?*\p{Cc}]+/gu, '-')
     .replace(/\s+/g, ' ')
     .replace(/-+/g, '-')
     .replace(/^[.\s-]+|[.\s-]+$/g, '')
@@ -412,7 +412,16 @@ export interface GetDocumentInfoParams {
 export async function getDocumentInfo(params: GetDocumentInfoParams, api: FeishuApiService): Promise<any> {
   const { documentId, documentType } = params;
 
-  Logger.info(`getDocumentInfo invoked: documentId=${documentId}, type=${documentType ?? 'auto'}`);
+  const link = URL.parse(documentId);
+  if (!documentType && link) {
+    const [,kind,token] = link.pathname.split('/');
+    if ((kind==='sheets' || kind==='base') && /^[\w-]+$/.test(token??'')) {
+      return {_type:'link', verified:false, obj_type:kind==='base'?'bitable':'sheet', obj_token:token,
+        tableId:link.searchParams.get('table')??undefined, viewId:link.searchParams.get('view')??undefined, sheetId:link.searchParams.get('sheet')??undefined,
+        nextTool:kind==='base'?'list_feishu_bitable_tables':'list_feishu_sheets'};
+    }
+  }
+  Logger.info('[document] resolving resource');
 
   const docInfo = await api.getDocumentInfo(documentId, documentType);
   if (!docInfo) throw new Error('获取文档信息失败，未返回数据');
@@ -423,10 +432,23 @@ export async function getDocumentInfo(params: GetDocumentInfoParams, api: Feishu
 /**
  * 获取飞书文档块结构
  */
-export async function getDocumentBlocks(documentId: string, api: FeishuApiService): Promise<string> {
-  Logger.info(`getDocumentBlocks invoked: documentId=${documentId}`);
+export async function getDocumentBlocks(documentId: string, api: FeishuApiService, options:{mode?:'raw'|'text'|'attachments';offset?:number;limit?:number}={}): Promise<string> {
+  const {mode='raw',offset=0,limit=8000}=options;
+  if(!['raw','text','attachments'].includes(mode)) throw new Error('Invalid document mode.');
+  if(!Number.isInteger(offset)||offset<0||!Number.isInteger(limit)||limit<1||limit>32000) throw new Error('Invalid text bounds.');
+  if(documentId.includes('/wiki/')) {
+    const node=await api.getDocumentInfo(documentId,'wiki');
+    if(node.obj_type!=='docx') throw new Error('Expected docx. Use the original URL with the tool for '+node.obj_type);
+    documentId=node.obj_token;
+  }
+  Logger.info('[document] reading mode='+mode);
+  if(mode==='text'){
+    const text=await api.getDocumentContent(documentId);
+    return JSON.stringify({text:text.slice(offset,offset+limit),nextOffset:offset+limit<text.length?offset+limit:null,total:text.length});
+  }
 
   const blocks = await api.getDocumentBlocks(documentId);
+  if(mode==='attachments') return JSON.stringify(blocks.filter(b=>b.file || b.image).map(({block_id,file,image})=>({block_id,file,image})));
   const { imageBlocks, whiteboardBlocks } = extractSpecialBlocks(blocks);
   return appendSpecialBlockTextHints(JSON.stringify(blocks, null, 2), imageBlocks, whiteboardBlocks);
 }

@@ -234,7 +234,7 @@ feishu-tool create_feishu_document '{"title": "测试文档"}'
 | `FEISHU_PUBLIC_BASE_URL` | ❌ | 服务对外可访问的基础 URL。`user` 认证时若 MCP 通过内网地址访问、但 OAuth 回调需走公网域名，可设置为如 `https://mcp.example.com` | - |
 | `FEISHU_AUTH_TYPE` | ❌ | 认证凭证类型，使用 `user`（用户级,使用时是用户的身份操作飞书文档，需OAuth授权），使用 `tenant`（应用级，默认） | `tenant` |
 | `FEISHU_SCOPE_VALIDATION` | ❌ | 是否启用权限检查，设置为 `false` 可关闭权限检查（适用于仅使用部分功能的场景） | `true` |
-| `FEISHU_ENABLED_MODULES` | ❌ | 启用模块：`document`、`task`、`calendar`、`member`、`all`。task/calendar/member 需 user 认证 | `document` |
+| `FEISHU_ENABLED_MODULES` | ❌ | 启用模块：`document`、`sheets`、`bitable`、`transfer`、`task`、`calendar`、`member`、`all`。task/calendar/member 需 user 认证 | `document` |
 | `FEISHU_USER_KEY` | ❌ | `stdio/CLI` 模式的用户标识，可通过 `feishu-tool config set FEISHU_USER_KEY <value>` 或命令行参数 `--user-key` 设置 | `stdio` |
 | `FEISHU_REQUIRE_USER_KEY` | ❌ | `user` 认证模式下是否强制要求显式 user-key。默认保持兼容；多用户 HTTP/中转场景建议设为 `true` | `false` |
 | `FEISHU_ENCRYPTION_KEY` | ❌ | Token缓存敏感字段加密密钥。任意字符串，系统自动通过SHA-256派生加密密钥。设置后 `access_token`、`refresh_token`、`client_secret` 等敏感字段将被加密存储。Docker部署时建议设置固定密钥 | - |
@@ -248,7 +248,108 @@ feishu-tool create_feishu_document '{"title": "测试文档"}'
 | `task` | 任务 CRUD | 仅 user |
 | `calendar` | 日历（开发中） | 仅 user |
 | `member` | 用户信息查询 | 仅 user |
+| `sheets` | 电子表格读写、工作表结构、样式与唯一键更新 | tenant / user |
+| `bitable` | 数据表、字段、视图与记录管理 | tenant / user |
+| `transfer` | 文档和多维表格附件下载、CSV/Excel 原生导入与导出 | tenant / user |
 | `all` | 启用全部模块 | user 时全部加载 |
+
+设置 `FEISHU_ENABLED_MODULES=document,sheets,bitable` 可启用文档及两类表格工具。
+`sheets` 使用 `sheets:spreadsheet`，`bitable` 使用 `bitable:app`，Wiki 链接解析使用 `wiki:wiki:readonly`。
+用户认证还需要 `offline_access` 以刷新令牌。应用权限需要发布，授权身份需要拥有目标表的访问权限。
+
+电子表格接受 token、`/sheets/` 或指向电子表格的 `/wiki/` 链接。
+先用 `list_feishu_sheets` 获取 `sheet_id`，再以 `sheet_id!A1:C20` 形式读取或写入区域。
+`read_feishu_sheet_cells` 的 `valueRenderOption=Formula` 返回公式，`UnformattedValue` 返回未格式化的值。
+`write_feishu_sheet_cells` 接受 `valueRanges` 数组，一次写入多个区域，空字符串用于清空单元格。
+公式单元格使用 `{"type":"formula","text":"=SUM(A1:A3)"}` 对象。
+写入会覆盖目标单元格，编辑前先读取目标区域。`append_feishu_sheet_rows` 会新增数据，成功后重复调用会再次追加。
+
+多维表格接受 `app_token`、`/base/` 或指向多维表格的 `/wiki/` 链接。
+先用 `list_feishu_bitable_tables` 和 `list_feishu_bitable_fields` 获取数据表及字段结构。
+`search_feishu_bitable_records` 支持 `filter`、`sort`、`viewId`、`fieldNames`，在 `has_more=true` 时用返回的 `page_token` 继续读取。
+新增和更新工具接受最多 500 条 `records`，更新时提供 `record_id`，字段值沿用飞书 OpenAPI 格式。
+删除工具只接受明确的 `recordIds`，删除前核对对应记录。只读工具带有 MCP `readOnlyHint` 标记，失败通过 `isError` 返回。
+
+新增工具同样支持 `feishu-tool`，例如 `feishu-tool help read_feishu_sheet_cells` 可查看完整参数。
+
+### 表格管理与文件互转
+
+- `sheets`：读写单元格与公式、增建/更名工作表、冻结、插入/删除/调整行列、合并/取消合并、样式和筛选，以及按唯一键更新行。
+- `bitable`：数据表与记录读写，字段新增/修改/删除，选项配置，视图新增/查询/修改/删除、视图筛选与隐藏列，以及按唯一键更新记录。记录查询的排序参数仍使用 `sort`。
+- `transfer`：下载文档和多维表格附件，原生 CSV / XLSX / XLS 导入新表格或 Base，CSV / XLSX 导出与下载。先提交任务，再用 `get_feishu_table_transfer_status` 查询，成功后下载。CSV 导出需要 worksheet ID，Base 导出需要 table ID。导入每次创建新对象，不能用重复导入来轮询。
+
+唯一键更新默认只预览：设置 `keyField`、`records`，首次省略 `apply`。审阅返回的 `creates` / `updates` 后，使用相同输入，增加 `apply: true` 和返回的 `previewToken`。目标或输入变化时必须重新预览；不会猜测重复键。电子表格范围首行为表头，新行只写入指定范围尾部的空行；仅更新输入提供的列。多维表格每批最多 500 条，电子表格每批最多 100 个单元格范围；批次间失败会报告已完成数量。这些操作不是跨请求事务，请避免并发编辑。键仅支持非空文本/数字；`001` 与 `1` 不合并。
+
+#### 用原始链接查询表格
+
+将用户提供的完整链接传给 `base` 或 `spreadsheet`。链接中的 `table`、`view` 和 `sheet` 可直接定位资源，显式参数和链接冲突时会拒绝请求。Wiki 节点先解析真实资源类型。直接的表格链接只做本地解析，读取成功后才能确认访问权限。电子表格链接带 `sheet` 时可以直接传 `A1:C20`。每次调用都需要自己的资源信息。
+
+以下参数可用于 `search_feishu_bitable_records`。
+
+```json
+{
+  "base": "https://example.feishu.cn/wiki/example?table=tblDemo&view=vewDemo",
+  "fieldNames": ["姓名", "附件"],
+  "mode": "summary",
+  "pageSize": 50,
+  "maxPages": 4
+}
+```
+
+- 默认 `raw` 返回一页原始字段。`compact` 合并纯文本片段，精简附件元数据。`summary` 返回字段填充数和附件数。需要权限附加信息时请用原始结果或直接按字段下载。
+- `maxPages` 为 1–20，每页最多 100 条。`scope=returned` 的统计仅覆盖已读记录。只有 `complete=true` 才表示从头读完且未发现重复或总数不一致。续读时将 `page_token` 传入 `pageToken`。接口返回的记录、填写了某字段的记录、附件数量应分别报告。
+- 视图查询不能同时传筛选或排序。按唯一键更新需要检查全表，确认范围后去掉 `view` 再预览。批量创建或更新前会重新检查字段名、只读属性和常见字段类型。写入后请核对返回的 `change` 和飞书响应，`requested` 表示请求数量。
+- 无分页的完整字段信息按身份和目标隔离缓存 20 秒，`fresh=true` 强制刷新。用户身份缺失时不复用。错误结果提供诊断编号、可用的飞书错误码、重试建议。写入失败不要自动重放。
+- 设置 `FEISHU_TOOL_LOG=1` 会在 stderr 输出工具名、耗时、返回字节数及适用的行数、页数、失败数。诊断日志不记录参数、下载链接、凭证及文件正文。默认沿用现有日志配置。
+
+#### 按需阅读
+
+- 在线文档用 `get_feishu_document_blocks`，传 `mode=text` 阅读纯文本，`mode=attachments` 列出文件和图片。省略模式可取得原始块。
+- 附件用 `read_feishu_attachment`，传 `fileToken`。支持 UTF-8、DOCX、PPTX、XLSX 和有文字层的 PDF。正文用 `offset` 和 `limit` 分段取得，默认 8000 字符，上限 32000。把响应的 `nextOffset` 原样传回，值为 null 时结束。分段会重新获取源文件。提取不包含 OCR、公式求值或完整排版。
+- 图片用 `get_feishu_image_resource`，可传 `thumbnail` 指定 64–1600 像素的最大边长。省略时保留原图。
+- 附件提取和缩略图需要系统可执行的 Python 3.10+，PDF 需要 pypdf，图片需要 Pillow。用 `python3 -I -c "import pypdf, PIL"` 检查安装。Windows 对应命令为 `python -I`。预览子进程只读标准输入，限制 20 MiB 输入和 12 秒运行时间。Linux 另限制 512 MiB 地址空间和 8 秒 CPU 时间。普通下载无须 Python。
+
+#### 下载附件
+
+启用 `transfer` 后，调用 `download_feishu_attachments` 可将 1 至 30 个附件保存到 MCP 服务所在机器的 `FEISHU_FILE_ROOT`。文档用 `get_feishu_document_blocks` 取 `file.token`，多维表格用 `search_feishu_bitable_records` 取附件字段里的 `file_token` 和 `name`。遇到高级权限，将飞书返回的完整素材下载 `url` 作为 `fileToken` 传入，工具会提取 `extra` 并通过已配置的飞书接口下载。当前账号仍须拥有下载权限。
+
+```json
+{
+  "files": [
+    { "fileToken": "exampleDocumentToken", "fileName": "说明.docx" },
+    { "fileToken": "exampleBaseToken", "fileName": "演示.pptx" }
+  ]
+}
+```
+
+结果包含 `downloaded`、`failed` 和按输入顺序排列的 `results`。成功项返回 `localPath` 和字节数 `bytes`，失败项返回 `error`。同名文件不会被覆盖，重试时只提交失败项。文件名不能包含目录。下载成功后可将路径交给能访问同一目录的工具读取。此工具不导出在线文档，也不处理聊天消息的 `file_key`。
+
+也可以将下面的 `source` 作为下载参数。启用 `transfer` 和 `bitable`，并确保当前身份能读取表格和下载文件。
+
+```json
+{
+  "source": {
+    "base": "https://example.feishu.cn/base/example?table=tblDemo&view=vewDemo",
+    "field": "附件",
+    "pageSize": 10
+  }
+}
+```
+
+`files` 和 `source` 二选一。后者支持按 `recordIds` 从已扫描的页中过滤，默认重名时追加编号。`files` 默认拒绝重名。两种方式均可用 `onConflict` 指定 `fail` 或 `rename`。成功项保留来源记录和原文件名，`missing` 表示已读到但无附件，`notInPage` 表示指定记录不在本批中。单批超过 30 个文件时不会下载，请缩小范围。
+
+Docker / NAS 推荐配置：
+
+```json
+{
+  "FEISHU_ENABLED_MODULES": "document,sheets,bitable,transfer",
+  "FEISHU_FILE_ROOT": "/AstrBot/data/feishu-files"
+}
+```
+
+`FEISHU_FILE_ROOT` 默认 `./feishu-files`，导入文件必须在此目录内（解析符号链接后仍须位于根目录）；单文件最多 20 MB。导出使用不含目录的文件名，默认不覆盖现有文件。飞书原生转换的格式、权限及容量限制仍适用，转换失败原因由任务状态返回。
+
+文件互转使用 `drive:export:readonly`、`drive:drive`、相应表格权限及 `wiki:wiki:readonly`；user 模式请求 `offline_access`。应用开通权限后，还需要当前用户 OAuth 授权覆盖对应 scope。
 
 ### 配置文件方式（适用于 Cursor、Cline 等）
 
