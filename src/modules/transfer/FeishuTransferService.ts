@@ -1,4 +1,7 @@
 import {
+  link,
+  mkdtemp,
+  rm,
   mkdir,
   readFile,
   realpath,
@@ -6,10 +9,50 @@ import {
   writeFile,
   lstat,
 } from 'node:fs/promises';
+import { createWriteStream } from 'node:fs';
+import type { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import path from 'node:path';
 import FormData from 'form-data';
 import { FeishuBaseApiService } from '../../services/feishu/FeishuBaseApiService.js';
 import { resolveTableToken } from '../../utils/tableReference.js';
+import { formatErrorMessage } from '../../utils/error.js';
+
+interface Attachment {
+  fileToken: string;
+  fileName: string;
+  extra?: string;
+}
+
+function mediaReference({ fileToken, extra }: Attachment) {
+  if (/^[\w-]+$/.test(fileToken)) return { token: fileToken, extra };
+  // Extract permission metadata only. Never send credentials to a supplied URL.
+  const url = URL.parse(fileToken);
+  const match = url?.pathname.match(
+    /^\/open-apis\/drive\/v1\/medias\/([\w-]+)\/download$/,
+  );
+  if (
+    !url ||
+    !match ||
+    !['https://open.feishu.cn', 'https://open.larksuite.com'].includes(
+      url.origin,
+    )
+  )
+    throw new Error(
+      'Expected file.token, file_token or a Feishu media download URL.',
+    );
+  return { token: match[1], extra: extra ?? url.searchParams.get('extra') };
+}
+
+function validateFileName(fileName: string) {
+  if (
+    !fileName.trim() ||
+    /[\\/:\0]/.test(fileName) ||
+    fileName === '.' ||
+    fileName === '..'
+  )
+    throw new Error('fileName must be a filename without directories.');
+}
 
 export async function fileRoot(): Promise<string> {
   const root = path.resolve(process.env.FEISHU_FILE_ROOT || 'feishu-files');
@@ -29,6 +72,54 @@ export async function importPath(localPath: string): Promise<string> {
   return resolved;
 }
 export class FeishuTransferService extends FeishuBaseApiService {
+  private async saveAttachment(root: string, file: Attachment) {
+    validateFileName(file.fileName);
+    const { token, extra } = mediaReference(file);
+    const localPath = path.join(root, file.fileName);
+    const dir = await mkdtemp(path.join(root, '.download-'));
+    try {
+      const temp = path.join(dir, 'content');
+      const stream = await this.request<Readable>(
+        `/drive/v1/medias/${token}/download`,
+        'GET',
+        extra ? { extra } : undefined,
+        true,
+        {},
+        'stream',
+      );
+      await pipeline(
+        stream,
+        createWriteStream(temp, { flags: 'wx', mode: 0o600 }),
+      );
+      const { size } = await stat(temp);
+      // Publish only complete files, without replacing existing files or symlinks.
+      await link(temp, localPath);
+      return { fileName: file.fileName, localPath, bytes: size };
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+
+  async downloadAttachments(files: Attachment[]) {
+    const root = await fileRoot();
+    const results = [];
+    for (const file of files) {
+      const { fileName } = file;
+      try {
+        results.push(await this.saveAttachment(root, file));
+      } catch (error) {
+        const message =
+          (error as NodeJS.ErrnoException).code === 'EEXIST'
+            ? 'File already exists. Choose a different fileName.'
+            : formatErrorMessage(error);
+        results.push({ fileName, error: message });
+      }
+    }
+    const downloaded = results.filter((item) => 'localPath' in item).length;
+    if (!downloaded) throw new Error(JSON.stringify(results));
+    return { downloaded, failed: files.length - downloaded, results };
+  }
+
   async importTable(
     localPath: string,
     type: 'sheet' | 'bitable',
@@ -125,13 +216,7 @@ export class FeishuTransferService extends FeishuBaseApiService {
     fileName: string,
     overwrite: boolean,
   ): Promise<unknown> {
-    if (
-      fileName !== path.basename(fileName) ||
-      /[\\/:]/.test(fileName) ||
-      fileName === '.' ||
-      fileName === '..'
-    )
-      throw new Error('fileName must be a filename without directories.');
+    validateFileName(fileName);
     const result = (await this.transferStatus('export', ticket, token)).result;
     if (result.job_status !== 0 || !result.file_token)
       throw new Error(

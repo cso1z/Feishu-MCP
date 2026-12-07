@@ -250,7 +250,7 @@ feishu-tool create_feishu_document '{"title": "测试文档"}'
 | `member` | 用户信息查询 | 仅 user |
 | `sheets` | 电子表格读写、工作表结构、样式与唯一键更新 | tenant / user |
 | `bitable` | 数据表、字段、视图与记录管理 | tenant / user |
-| `transfer` | CSV/Excel 原生导入、导出与下载 | tenant / user |
+| `transfer` | 文档和多维表格附件下载、CSV/Excel 原生导入与导出 | tenant / user |
 | `all` | 启用全部模块 | user 时全部加载 |
 
 设置 `FEISHU_ENABLED_MODULES=document,sheets,bitable` 可启用文档及两类表格工具。
@@ -276,9 +276,24 @@ feishu-tool create_feishu_document '{"title": "测试文档"}'
 
 - `sheets`：读写单元格与公式、增建/更名工作表、冻结、插入/删除/调整行列、合并/取消合并、样式和筛选，以及按唯一键更新行。
 - `bitable`：数据表与记录读写，字段新增/修改/删除，选项配置，视图新增/查询/修改/删除、视图筛选与隐藏列，以及按唯一键更新记录。记录查询的排序参数仍使用 `sort`。
-- `transfer`：原生 CSV / XLSX / XLS 导入新表格或 Base，CSV / XLSX 导出与下载。先提交任务，再用 `get_feishu_table_transfer_status` 查询，成功后下载。CSV 导出需要 worksheet ID，Base 导出需要 table ID。导入每次创建新对象，不能用重复导入来轮询。
+- `transfer`：下载文档和多维表格附件，原生 CSV / XLSX / XLS 导入新表格或 Base，CSV / XLSX 导出与下载。先提交任务，再用 `get_feishu_table_transfer_status` 查询，成功后下载。CSV 导出需要 worksheet ID，Base 导出需要 table ID。导入每次创建新对象，不能用重复导入来轮询。
 
 唯一键更新默认只预览：设置 `keyField`、`records`，首次省略 `apply`。审阅返回的 `creates` / `updates` 后，使用相同输入，增加 `apply: true` 和返回的 `previewToken`。目标或输入变化时必须重新预览；不会猜测重复键。电子表格范围首行为表头，新行只写入指定范围尾部的空行；仅更新输入提供的列。多维表格每批最多 500 条，电子表格每批最多 100 个单元格范围；批次间失败会报告已完成数量。这些操作不是跨请求事务，请避免并发编辑。键仅支持非空文本/数字；`001` 与 `1` 不合并。
+
+#### 下载附件
+
+启用 `transfer` 后，调用 `download_feishu_attachments` 可将 1 至 30 个附件保存到 MCP 服务所在机器的 `FEISHU_FILE_ROOT`。文档用 `get_feishu_document_blocks` 取 `file.token`，多维表格用 `search_feishu_bitable_records` 取附件字段里的 `file_token` 和 `name`。遇到高级权限，将飞书返回的完整素材下载 `url` 作为 `fileToken` 传入，工具会提取 `extra` 并通过已配置的飞书接口下载。当前账号仍须拥有下载权限。
+
+```json
+{
+  "files": [
+    { "fileToken": "exampleDocumentToken", "fileName": "说明.docx" },
+    { "fileToken": "exampleBaseToken", "fileName": "演示.pptx" }
+  ]
+}
+```
+
+结果包含 `downloaded`、`failed` 和按输入顺序排列的 `results`。成功项返回 `localPath` 和字节数 `bytes`，失败项返回 `error`。同名文件不会被覆盖，重试时只提交失败项。文件名不能包含目录。下载成功后可将路径交给能访问同一目录的工具读取。此工具不导出在线文档，也不处理聊天消息的 `file_key`。
 
 Docker / NAS 推荐配置：
 

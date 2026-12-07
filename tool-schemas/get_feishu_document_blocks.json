@@ -1,6 +1,6 @@
 {
   "name": "get_feishu_document_blocks",
-  "description": "Retrieves the block hierarchy of a Feishu document, including block IDs, types, and content. For Feishu wiki links (https://xxx.feishu.cn/wiki/xxx), use get_feishu_document_info first to obtain the documentId, then use that ID for editing operations.",
+  "description": "Retrieves document blocks and their content. For embedded files, use file.token and file.name with download_feishu_attachments (transfer module). For Feishu wiki links (https://xxx.feishu.cn/wiki/xxx), use get_feishu_document_info first to obtain the documentId, then use that ID for editing operations.",
   "arguments": {
     "type": "object",
     "properties": {

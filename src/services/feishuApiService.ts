@@ -203,6 +203,12 @@ export class FeishuApiService {
     return this.transferService.transferStatus(...args);
   }
 
+  public downloadAttachments(
+    ...args: Parameters<FeishuTransferService['downloadAttachments']>
+  ) {
+    return this.transferService.downloadAttachments(...args);
+  }
+
   public downloadTableExport(
     ...args: Parameters<FeishuTransferService['downloadExport']>
   ) {

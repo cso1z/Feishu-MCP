@@ -62,7 +62,7 @@ export const bitableTools = [
 
   tableTool(
     'search_feishu_bitable_records',
-    'Query a page of Base records with optional filter, sort, view, and selected fields. Returns record_id and fields. Follow page_token while has_more is true.',
+    'Query a page of Base records with optional filter, sort, view, and selected fields. Returns record_id and fields. Follow page_token while has_more is true. To save attachments, pass their file_token (or url with extra) and name to download_feishu_attachments with the transfer module enabled.',
     {
       ...tableShape,
       ...SearchShape,

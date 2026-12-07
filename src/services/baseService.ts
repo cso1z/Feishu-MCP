@@ -1,4 +1,6 @@
 import axios, { AxiosError, AxiosRequestConfig } from 'axios';
+import { Readable } from 'node:stream';
+import { json as readJson } from 'node:stream/consumers';
 import FormData from 'form-data';
 import { Logger } from '../utils/logger.js';
 import { formatErrorMessage, AuthRequiredError, ScopeInsufficientError } from '../utils/error.js';
@@ -202,6 +204,13 @@ export abstract class BaseApiService {
       
       // 发送请求
       const response = await axios<ApiResponse<T>>(config);
+
+      // Feishu can return a JSON error instead of a file, even with HTTP 200.
+      if (responseType === 'stream' && response.data instanceof Readable && !response.headers['content-disposition'] &&
+          response.headers['content-type']?.includes('application/json')) {
+        const data = await readJson(response.data);
+        throw new AxiosError('Expected a file download', undefined, response.config, undefined, { ...response, data });
+      }
       
       // 单条结构化日志：记录请求摘要和响应状态
       Logger.debug(`[API] ${method} ${endpoint} → ${response.status}${
@@ -241,6 +250,14 @@ export abstract class BaseApiService {
 
       if (error instanceof MissingUserKeyError) {
         throw error;
+      }
+
+      // Decode failed downloads before the normal token refresh and error handling.
+      if (error instanceof AxiosError && error.response?.data instanceof Readable) {
+        const response = error.response;
+        response.data = await readJson(response.data).catch(() => ({
+          code: response.status, msg: response.statusText || 'Download failed',
+        }));
       }
 
       const tokenError = new Set<number>([

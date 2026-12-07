@@ -1,6 +1,6 @@
 {
   "name": "get_feishu_image_resource",
-  "description": "Downloads an image resource from Feishu by its media ID and returns binary image data. To get the mediaId, extract block.image.token from an image block (block_type=27) returned by get_feishu_document_blocks.",
+  "description": "Preview an image using block.image.token from get_feishu_document_blocks (block_type=27). For file attachments or saving to disk use download_feishu_attachments (transfer module).",
   "arguments": {
     "type": "object",
     "properties": {

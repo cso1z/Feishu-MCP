@@ -114,7 +114,7 @@ export function registerDocumentTools(server: McpServer, feishuService: FeishuAp
 
   server.tool(
     'get_feishu_document_blocks',
-    'Retrieves the block hierarchy of a Feishu document, including block IDs, types, and content. ' + WIKI_NOTE,
+    'Retrieves document blocks and their content. For embedded files, use file.token and file.name with download_feishu_attachments (transfer module). ' + WIKI_NOTE,
     {
       documentId: DocumentIdSchema,
     },
