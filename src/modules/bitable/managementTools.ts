@@ -9,7 +9,14 @@ import {
 } from './schemas.js';
 
 const table = { base: BaseSchema, tableId: TableIdSchema };
-const view = { ...table, viewId: z.string().regex(/^vew[A-Za-z0-9]+$/) };
+const view = {
+  ...table,
+  viewId: z
+    .string()
+    .regex(/^vew[A-Za-z0-9]+$/)
+    .or(z.literal(''))
+    .default(''),
+};
 const field = { ...table, fieldId: z.string().regex(/^fld[A-Za-z0-9]+$/) };
 export const bitableManagementTools = [
   tableTool(

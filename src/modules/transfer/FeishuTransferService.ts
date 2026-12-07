@@ -11,20 +11,23 @@ import {
 } from 'node:fs/promises';
 import { createWriteStream } from 'node:fs';
 import type { Readable } from 'node:stream';
+import { preview } from './preview.js';
 import { pipeline } from 'node:stream/promises';
 import path from 'node:path';
 import FormData from 'form-data';
 import { FeishuBaseApiService } from '../../services/feishu/FeishuBaseApiService.js';
-import { resolveTableToken } from '../../utils/tableReference.js';
+import { resolveTableToken, targetId } from '../../utils/tableReference.js';
 import { formatErrorMessage } from '../../utils/error.js';
 
-interface Attachment {
+export interface Attachment {
+  recordId?: string;
+  field?: string;
   fileToken: string;
   fileName: string;
   extra?: string;
 }
 
-function mediaReference({ fileToken, extra }: Attachment) {
+export function mediaReference({ fileToken, extra }: Attachment) {
   if (/^[\w-]+$/.test(fileToken)) return { token: fileToken, extra };
   // Extract permission metadata only. Never send credentials to a supplied URL.
   const url = URL.parse(fileToken);
@@ -72,10 +75,46 @@ export async function importPath(localPath: string): Promise<string> {
   return resolved;
 }
 export class FeishuTransferService extends FeishuBaseApiService {
-  private async saveAttachment(root: string, file: Attachment) {
+  async readAttachment(
+    fileToken: string,
+    extra: string | undefined,
+    offset: number,
+    limit: number,
+  ) {
+    const { token, extra: permission } = mediaReference({
+      fileToken,
+      fileName: '',
+      extra,
+    });
+    const stream = await this.request<Readable>(
+      '/drive/v1/medias/' + token + '/download',
+      'GET',
+      permission ? { extra: permission } : undefined,
+      true,
+      {},
+      'stream',
+    );
+    const chunks: Buffer[] = [];
+    let size = 0;
+    for await (const chunk of stream) {
+      size += chunk.length;
+      if (size > 20 * 1024 * 1024)
+        throw new Error('Preview limit: 20 MiB. Download instead.');
+      chunks.push(chunk);
+    }
+    return JSON.parse(
+      (await preview(Buffer.concat(chunks), 'text', offset, limit)).toString(),
+    );
+  }
+
+  private async saveAttachment(
+    root: string,
+    file: Attachment,
+    rename: boolean,
+  ) {
     validateFileName(file.fileName);
     const { token, extra } = mediaReference(file);
-    const localPath = path.join(root, file.fileName);
+    const { name, ext } = path.parse(file.fileName);
     const dir = await mkdtemp(path.join(root, '.download-'));
     try {
       const temp = path.join(dir, 'content');
@@ -92,27 +131,58 @@ export class FeishuTransferService extends FeishuBaseApiService {
         createWriteStream(temp, { flags: 'wx', mode: 0o600 }),
       );
       const { size } = await stat(temp);
+      if (!size) throw new Error('Empty attachment response.');
       // Publish only complete files, without replacing existing files or symlinks.
-      await link(temp, localPath);
-      return { fileName: file.fileName, localPath, bytes: size };
+      for (let attempt = 0; ; attempt++) {
+        const fileName = attempt
+          ? name + ' (' + attempt + ')' + ext
+          : file.fileName;
+        const localPath = path.join(root, fileName);
+        try {
+          await link(temp, localPath);
+          return {
+            fileName,
+            originalName: file.fileName,
+            localPath,
+            bytes: size,
+            extension: ext.slice(1).toLowerCase(),
+            recordId: file.recordId,
+            field: file.field,
+          };
+        } catch (error) {
+          if (
+            !rename ||
+            (error as NodeJS.ErrnoException).code !== 'EEXIST' ||
+            attempt >= 100
+          )
+            throw error;
+        }
+      }
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
   }
 
-  async downloadAttachments(files: Attachment[]) {
+  async downloadAttachments(files: Attachment[], rename = false) {
+    if (!files.length || files.length > 30)
+      throw new Error('Select 1 to 30 attachments per batch.');
     const root = await fileRoot();
     const results = [];
     for (const file of files) {
       const { fileName } = file;
       try {
-        results.push(await this.saveAttachment(root, file));
+        results.push(await this.saveAttachment(root, file, rename));
       } catch (error) {
         const message =
           (error as NodeJS.ErrnoException).code === 'EEXIST'
             ? 'File already exists. Choose a different fileName.'
             : formatErrorMessage(error);
-        results.push({ fileName, error: message });
+        results.push({
+          fileName,
+          recordId: file.recordId,
+          field: file.field,
+          error: message,
+        });
       }
     }
     const downloaded = results.filter((item) => 'localPath' in item).length;
@@ -168,6 +238,8 @@ export class FeishuTransferService extends FeishuBaseApiService {
     format: 'csv' | 'xlsx',
     subId?: string,
   ): Promise<unknown> {
+    if (type === 'bitable' || format === 'csv')
+      subId = targetId(table, type === 'bitable' ? 'table' : 'sheet', subId);
     if ((type === 'bitable' || format === 'csv') && !subId)
       throw new Error(
         'subId is required for a Base data table or CSV worksheet export.',

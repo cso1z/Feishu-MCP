@@ -12,6 +12,7 @@
   "files": [
     "dist",
     "tool-schemas",
+    "scripts/preview.py",
     "README.md"
   ],
   "scripts": {

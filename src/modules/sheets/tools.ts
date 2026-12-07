@@ -57,7 +57,20 @@ export const sheetsTools = [
       valueRanges: z.array(ValueRangeSchema).min(1).max(100),
     },
     false,
-    (p, api) => api.writeSheetCells(p.spreadsheet, p.valueRanges),
+    async (p, api) => {
+      const result = (await api.writeSheetCells(
+        p.spreadsheet,
+        p.valueRanges,
+      )) as Record<string, unknown>;
+      return {
+        ...result,
+        change: {
+          action: 'write',
+          ranges: p.valueRanges.map((r) => r.range),
+          requestedRows: p.valueRanges.reduce((n, r) => n + r.values.length, 0),
+        },
+      };
+    },
   ),
 
   tableTool(
@@ -68,7 +81,20 @@ export const sheetsTools = [
       valueRange: ValueRangeSchema,
     },
     false,
-    (p, api) => api.appendSheetRows(p.spreadsheet, p.valueRange),
+    async (p, api) => {
+      const result = (await api.appendSheetRows(
+        p.spreadsheet,
+        p.valueRange,
+      )) as Record<string, unknown>;
+      return {
+        ...result,
+        change: {
+          action: 'append',
+          range: p.valueRange.range,
+          requestedRows: p.valueRange.values.length,
+        },
+      };
+    },
   ),
 
   tableTool(

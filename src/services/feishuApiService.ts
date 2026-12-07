@@ -203,6 +203,10 @@ export class FeishuApiService {
     return this.transferService.transferStatus(...args);
   }
 
+  public readAttachment(...args: Parameters<FeishuTransferService['readAttachment']>) {
+    return this.transferService.readAttachment(...args);
+  }
+
   public downloadAttachments(
     ...args: Parameters<FeishuTransferService['downloadAttachments']>
   ) {
@@ -257,6 +261,10 @@ export class FeishuApiService {
 
   public searchBitableRecords(...args: Parameters<FeishuBitableService['searchRecords']>) {
     return this.bitableService.searchRecords(...args);
+  }
+
+  public checkBitableFields(...args: Parameters<FeishuBitableService['checkFields']>) {
+    return this.bitableService.checkFields(...args);
   }
 
   public createBitableRecords(...args: Parameters<FeishuBitableService['createRecords']>) {

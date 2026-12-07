@@ -274,7 +274,7 @@ export class FeishuBlockService extends FeishuBaseApiService {
    */
   public async getImageResource(mediaId: string, extra: string = ''): Promise<Buffer> {
     try {
-      Logger.info(`开始获取图片资源，媒体ID: ${mediaId}`);
+      Logger.info('[document] fetching image');
 
       if (!mediaId) throw new Error('媒体ID不能为空');
 

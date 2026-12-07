@@ -1,10 +1,14 @@
+import { targetId } from '../../utils/tableReference.js';
+import { isFile, type Page } from '../bitable/records.js';
+import { BaseSchema, TableIdSchema } from '../bitable/schemas.js';
+import type { Attachment } from './FeishuTransferService.js';
 import { z } from 'zod';
 import { tableTool } from '../tableTools.js';
 const kind = z.enum(['sheet', 'bitable']);
 export const transferTools = [
   tableTool(
     'download_feishu_attachments',
-    'Download Feishu document or Bitable (Base) attachments, including DOCX, PPTX, PDF, images and archives. Use file.token from get_feishu_document_blocks or attachment.file_token and name from search_feishu_bitable_records. For advanced permissions pass attachment.url as fileToken to preserve extra. Returns localPath and bytes per file inside FEISHU_FILE_ROOT. Never overwrites. Check failed and retry only failed items. This does not export online documents or fetch chat files.',
+    'Save up to 30 attachments in FEISHU_FILE_ROOT. Pass files OR source with original Base URL and attachment field. For text use read_feishu_attachment. Does not export online docs.',
     {
       files: z
         .array(
@@ -31,10 +35,102 @@ export const transferTools = [
           }),
         )
         .min(1)
-        .max(30),
+        .max(30)
+        .optional(),
+      source: z
+        .object({
+          base: BaseSchema,
+          tableId: TableIdSchema,
+          viewId: z.string().min(1).optional(),
+          field: z.string().trim().min(1),
+          recordIds: z.array(z.string().min(1)).min(1).max(30).optional(),
+          pageSize: z.number().int().min(1).max(30).default(10),
+          pageToken: z.string().min(1).optional(),
+          maxPages: z.number().int().min(1).max(20).default(1),
+        })
+        .optional(),
+      onConflict: z.enum(['fail', 'rename']).optional(),
     },
     false,
-    (p, a) => a.downloadAttachments(p.files),
+    async ({ files, source, onConflict }, api) => {
+      if (!!files === !!source)
+        throw new Error('Pass exactly one of files or source.');
+      if (files) return api.downloadAttachments(files, onConflict === 'rename');
+      const {
+        base,
+        tableId,
+        viewId,
+        field,
+        recordIds,
+        pageSize,
+        pageToken,
+        maxPages,
+      } = source!;
+      const table = targetId(base, 'table', tableId);
+      if (!table)
+        throw new Error('Use a link with table= or pass source.tableId.');
+      const page = (await api.searchBitableRecords(base, table, {
+        viewId,
+        pageSize,
+        pageToken,
+        maxPages,
+        automaticFields: false,
+        fieldNames: [field],
+        mode: 'raw',
+      })) as Page;
+      if (page.has_more && (!page.page_token || page.page_token === pageToken))
+        throw new Error('Missing or repeated cursor. Nothing downloaded.');
+      const selected = (page.items ?? []).filter(
+        (r) => !recordIds || recordIds.includes(r.record_id),
+      );
+      const batch: Attachment[] = [];
+      const missing: string[] = [];
+      for (const row of selected) {
+        const cell = row.fields[field];
+        if (cell == null || (Array.isArray(cell) && !cell.length)) {
+          missing.push(row.record_id);
+          continue;
+        }
+        if (!Array.isArray(cell) || !cell.every(isFile))
+          throw new Error('Choose an attachment field (type 17).');
+        for (const file of cell) {
+          batch.push({
+            recordId: row.record_id,
+            field,
+            fileName: file.name,
+            fileToken: file.url || file.file_token,
+          });
+        }
+      }
+      if (batch.length > 30)
+        throw new Error(
+          'More than 30 attachments. Reduce pageSize or select recordIds. Nothing downloaded.',
+        );
+      const result = batch.length
+        ? await api.downloadAttachments(batch, onConflict !== 'fail')
+        : { downloaded: 0, failed: 0, results: [] };
+      return {
+        ...result,
+        missing,
+        notInPage: recordIds?.filter(
+          (id) => !selected.some((r) => r.record_id === id),
+        ),
+        has_more: page.has_more,
+        page_token: page.has_more ? page.page_token : undefined,
+      };
+    },
+  ),
+  tableTool(
+    'read_feishu_attachment',
+    'Extract text from DOCX, PPTX, XLSX, PDF or UTF-8 (20 MiB). Pass file_token or Feishu media URL. Continue with nextOffset. No OCR.',
+    {
+      fileToken: z.string().min(1),
+      extra: z.string().optional(),
+      offset: z.number().int().nonnegative().default(0),
+      limit: z.number().int().min(1).max(32000).default(8000),
+    },
+    true,
+    (p, api) => api.readAttachment(p.fileToken, p.extra, p.offset, p.limit),
   ),
   tableTool(
     'import_feishu_table_file',

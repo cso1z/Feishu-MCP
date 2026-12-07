@@ -11,6 +11,12 @@
       "extra": {
         "type": "string",
         "description": "Extra query parameter for the Feishu media download API (optional). Required only for encrypted images; omit for standard image blocks."
+      },
+      "thumbnail": {
+        "type": "integer",
+        "minimum": 64,
+        "maximum": 1600,
+        "description": "Maximum preview side, in pixels. Omit for original."
       }
     },
     "required": [

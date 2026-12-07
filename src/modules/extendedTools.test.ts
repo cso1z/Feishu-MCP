@@ -145,6 +145,7 @@ test('Base upsert reads every page before writes and reports completed batches o
   let reads = 0,
     mutations = 0;
   Object.assign(service, {
+    listFields: async () => ({items:[{field_name:'Key',type:1},{field_name:'Count',type:2}],has_more:false}),
     searchRecords: async (
       _b: string,
       _t: string,

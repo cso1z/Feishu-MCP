@@ -54,15 +54,25 @@ export const bitableTools = [
     {
       ...tableShape,
       ...PaginationShape,
+      fresh: z
+        .boolean()
+        .optional()
+        .describe('Bypass the 20-second metadata cache.'),
     },
     true,
     (p, api) =>
-      api.listBitableFields(p.base, p.tableId, p.pageSize, p.pageToken),
+      api.listBitableFields(
+        p.base,
+        p.tableId,
+        p.pageSize,
+        p.pageToken,
+        p.fresh,
+      ),
   ),
 
   tableTool(
     'search_feishu_bitable_records',
-    'Query a page of Base records with optional filter, sort, view, and selected fields. Returns record_id and fields. Follow page_token while has_more is true. To save attachments, pass their file_token (or url with extra) and name to download_feishu_attachments with the transfer module enabled.',
+    'Use the original /wiki/ or /base/ link including ?table=...&view=... as base. Select fieldNames and mode. For files pass the same link to download_feishu_attachments.',
     {
       ...tableShape,
       ...SearchShape,
@@ -83,7 +93,27 @@ export const bitableTools = [
         .max(500),
     },
     false,
-    (p, api) => api.createBitableRecords(p.base, p.tableId, p.records),
+    async (p, api) => {
+      await api.checkBitableFields(
+        p.base,
+        p.tableId,
+        p.records.map((r) => r.fields),
+      );
+      const result = (await api.createBitableRecords(
+        p.base,
+        p.tableId,
+        p.records,
+      )) as { records?: unknown[] };
+      return {
+        ...result,
+        change: {
+          action: 'create',
+          tableId: p.tableId,
+          requested: p.records.length,
+          returned: result?.records?.length,
+        },
+      };
+    },
   ),
 
   tableTool(
@@ -97,7 +127,27 @@ export const bitableTools = [
         .max(500),
     },
     false,
-    (p, api) => api.updateBitableRecords(p.base, p.tableId, p.records),
+    async (p, api) => {
+      await api.checkBitableFields(
+        p.base,
+        p.tableId,
+        p.records.map((r) => r.fields),
+      );
+      const result = (await api.updateBitableRecords(
+        p.base,
+        p.tableId,
+        p.records,
+      )) as { records?: unknown[] };
+      return {
+        ...result,
+        change: {
+          action: 'update',
+          tableId: p.tableId,
+          requested: p.records.length,
+          returned: result?.records?.length,
+        },
+      };
+    },
   ),
 
   tableTool(
@@ -108,6 +158,21 @@ export const bitableTools = [
       recordIds: z.array(z.string().min(1)).min(1).max(500),
     },
     false,
-    (p, api) => api.deleteBitableRecords(p.base, p.tableId, p.recordIds),
+    async (p, api) => {
+      const result = (await api.deleteBitableRecords(
+        p.base,
+        p.tableId,
+        p.recordIds,
+      )) as { records?: unknown[] };
+      return {
+        ...result,
+        change: {
+          action: 'delete',
+          tableId: p.tableId,
+          requested: p.recordIds.length,
+          returned: result?.records?.length,
+        },
+      };
+    },
   ),
 ];

@@ -178,6 +178,7 @@ test('MCP tools advertise schemas, use defaults, and return API failures as tool
         },
       };
     },
+    checkBitableFields: async () => {},
     updateBitableRecords: async () => {
       throw new Error('Permission denied');
     },
@@ -202,7 +203,7 @@ test('MCP tools advertise schemas, use defaults, and return API failures as tool
       name: 'read_feishu_sheet_cells',
       arguments: { spreadsheet: 'shtcnExample', range: 'abc123!A1:B2' },
     });
-    assert.notEqual(read.isError, true);
+    assert.notEqual(read.isError, true, JSON.stringify(read.content));
     assert.match(JSON.stringify(read.content), /Example/);
     const failed = await client.callTool({
       name: 'update_feishu_bitable_records',

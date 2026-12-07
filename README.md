@@ -280,6 +280,35 @@ feishu-tool create_feishu_document '{"title": "测试文档"}'
 
 唯一键更新默认只预览：设置 `keyField`、`records`，首次省略 `apply`。审阅返回的 `creates` / `updates` 后，使用相同输入，增加 `apply: true` 和返回的 `previewToken`。目标或输入变化时必须重新预览；不会猜测重复键。电子表格范围首行为表头，新行只写入指定范围尾部的空行；仅更新输入提供的列。多维表格每批最多 500 条，电子表格每批最多 100 个单元格范围；批次间失败会报告已完成数量。这些操作不是跨请求事务，请避免并发编辑。键仅支持非空文本/数字；`001` 与 `1` 不合并。
 
+#### 用原始链接查询表格
+
+将用户提供的完整链接传给 `base` 或 `spreadsheet`。链接中的 `table`、`view` 和 `sheet` 可直接定位资源，显式参数和链接冲突时会拒绝请求。Wiki 节点先解析真实资源类型。直接的表格链接只做本地解析，读取成功后才能确认访问权限。电子表格链接带 `sheet` 时可以直接传 `A1:C20`。每次调用都需要自己的资源信息。
+
+以下参数可用于 `search_feishu_bitable_records`。
+
+```json
+{
+  "base": "https://example.feishu.cn/wiki/example?table=tblDemo&view=vewDemo",
+  "fieldNames": ["姓名", "附件"],
+  "mode": "summary",
+  "pageSize": 50,
+  "maxPages": 4
+}
+```
+
+- 默认 `raw` 返回一页原始字段。`compact` 合并纯文本片段，精简附件元数据。`summary` 返回字段填充数和附件数。需要权限附加信息时请用原始结果或直接按字段下载。
+- `maxPages` 为 1–20，每页最多 100 条。`scope=returned` 的统计仅覆盖已读记录。只有 `complete=true` 才表示从头读完且未发现重复或总数不一致。续读时将 `page_token` 传入 `pageToken`。接口返回的记录、填写了某字段的记录、附件数量应分别报告。
+- 视图查询不能同时传筛选或排序。按唯一键更新需要检查全表，确认范围后去掉 `view` 再预览。批量创建或更新前会重新检查字段名、只读属性和常见字段类型。写入后请核对返回的 `change` 和飞书响应，`requested` 表示请求数量。
+- 无分页的完整字段信息按身份和目标隔离缓存 20 秒，`fresh=true` 强制刷新。用户身份缺失时不复用。错误结果提供诊断编号、可用的飞书错误码、重试建议。写入失败不要自动重放。
+- 设置 `FEISHU_TOOL_LOG=1` 会在 stderr 输出工具名、耗时、返回字节数及适用的行数、页数、失败数。诊断日志不记录参数、下载链接、凭证及文件正文。默认沿用现有日志配置。
+
+#### 按需阅读
+
+- 在线文档用 `get_feishu_document_blocks`，传 `mode=text` 阅读纯文本，`mode=attachments` 列出文件和图片。省略模式可取得原始块。
+- 附件用 `read_feishu_attachment`，传 `fileToken`。支持 UTF-8、DOCX、PPTX、XLSX 和有文字层的 PDF。正文用 `offset` 和 `limit` 分段取得，默认 8000 字符，上限 32000。把响应的 `nextOffset` 原样传回，值为 null 时结束。分段会重新获取源文件。提取不包含 OCR、公式求值或完整排版。
+- 图片用 `get_feishu_image_resource`，可传 `thumbnail` 指定 64–1600 像素的最大边长。省略时保留原图。
+- 附件提取和缩略图需要系统可执行的 Python 3.10+，PDF 需要 pypdf，图片需要 Pillow。用 `python3 -I -c "import pypdf, PIL"` 检查安装。Windows 对应命令为 `python -I`。预览子进程只读标准输入，限制 20 MiB 输入和 12 秒运行时间。Linux 另限制 512 MiB 地址空间和 8 秒 CPU 时间。普通下载无须 Python。
+
 #### 下载附件
 
 启用 `transfer` 后，调用 `download_feishu_attachments` 可将 1 至 30 个附件保存到 MCP 服务所在机器的 `FEISHU_FILE_ROOT`。文档用 `get_feishu_document_blocks` 取 `file.token`，多维表格用 `search_feishu_bitable_records` 取附件字段里的 `file_token` 和 `name`。遇到高级权限，将飞书返回的完整素材下载 `url` 作为 `fileToken` 传入，工具会提取 `extra` 并通过已配置的飞书接口下载。当前账号仍须拥有下载权限。
@@ -294,6 +323,20 @@ feishu-tool create_feishu_document '{"title": "测试文档"}'
 ```
 
 结果包含 `downloaded`、`failed` 和按输入顺序排列的 `results`。成功项返回 `localPath` 和字节数 `bytes`，失败项返回 `error`。同名文件不会被覆盖，重试时只提交失败项。文件名不能包含目录。下载成功后可将路径交给能访问同一目录的工具读取。此工具不导出在线文档，也不处理聊天消息的 `file_key`。
+
+也可以将下面的 `source` 作为下载参数。启用 `transfer` 和 `bitable`，并确保当前身份能读取表格和下载文件。
+
+```json
+{
+  "source": {
+    "base": "https://example.feishu.cn/base/example?table=tblDemo&view=vewDemo",
+    "field": "附件",
+    "pageSize": 10
+  }
+}
+```
+
+`files` 和 `source` 二选一。后者支持按 `recordIds` 从已扫描的页中过滤，默认重名时追加编号。`files` 默认拒绝重名。两种方式均可用 `onConflict` 指定 `fail` 或 `rename`。成功项保留来源记录和原文件名，`missing` 表示已读到但无附件，`notInPage` 表示指定记录不在本批中。单批超过 30 个文件时不会下载，请缩小范围。
 
 Docker / NAS 推荐配置：
 

@@ -119,6 +119,25 @@ test('rejects unsafe paths and URLs, preserves existing files and removes partia
   });
 });
 
+test('automatic names do not overwrite and keep record provenance', async () => {
+  const service = new FeishuTransferService({} as AuthService);
+  Object.assign(service, { request: async () => Readable.from(['ok']) });
+  await withRoot(async (root) => {
+    const result = await service.downloadAttachments(
+      ['A', 'B'].map((recordId) => ({
+        fileToken: 'token',
+        fileName: 'sample.docx',
+        recordId,
+      })),
+      true,
+    );
+    assert.equal(result.downloaded, 2);
+    assert.equal(result.results[1].recordId, 'B');
+    assert.equal(result.results[1].fileName, 'sample (1).docx');
+    assert.equal((await readdir(root)).length, 2);
+  });
+});
+
 test('download tool requires a bounded nonempty batch and declares local writes', () => {
   const tool = transferTools.find(
     (t) => t.name === 'download_feishu_attachments',

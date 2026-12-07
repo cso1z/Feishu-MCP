@@ -1,3 +1,4 @@
+import { preview } from '../../transfer/preview.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { formatErrorMessage } from '../../../utils/error.js';
@@ -108,13 +109,18 @@ export function registerBlockTools(server: McpServer, feishuService: FeishuApiSe
     {
       mediaId: MediaIdSchema,
       extra: MediaExtraSchema,
+      thumbnail:z.number().int().min(64).max(1600).optional().describe('Max side in pixels. Omit for original.'),
     },
-    async ({ mediaId, extra = '' }) => {
+    async ({ mediaId, extra = '', thumbnail }) => {
       try {
         const imageBuffer = await getImageResource(mediaId, extra, feishuService);
         const mimeType = detectMimeType(imageBuffer);
         if (!mimeType.startsWith('image/')) {
           return errorResponse('This resource cannot be previewed as an image. Use download_feishu_attachments with the same mediaId as fileToken and the original fileName.');
+        }
+        if(thumbnail) {
+          const data=await preview(imageBuffer,'image',0,thumbnail);
+          return {content:[{type:'image',mimeType:'image/jpeg',data:data.toString('base64')}]};
         }
         return { content: [{ type: 'image', mimeType, data: imageBuffer.toString('base64') }] };
       } catch (error) {

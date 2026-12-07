@@ -75,7 +75,7 @@ export abstract class BaseApiService {
    * @throws 标准化的API错误
    */
   protected handleApiError(error: any, message: string): never {
-    Logger.error(`${message}:`, error);
+    Logger.error('[API] request failed', { status: error?.response?.status ?? error?.status, code: error?.response?.data?.code ?? error?.apiError?.code });
     
     // 如果已经是格式化的API错误，直接重新抛出
     if (error && typeof error === 'object' && 'status' in error && 'err' in error) {
@@ -213,7 +213,7 @@ export abstract class BaseApiService {
       }
       
       // 单条结构化日志：记录请求摘要和响应状态
-      Logger.debug(`[API] ${method} ${endpoint} → ${response.status}${
+      Logger.debug(`[API] ${method} ${endpoint.split('/')[1]} → ${response.status}${
         response.data?.code !== undefined ? ` (code: ${response.data.code})` : ''
       }`);
       
@@ -224,7 +224,7 @@ export abstract class BaseApiService {
       
       // 检查API错误（仅对JSON响应）
       if (response.data && typeof response.data.code === 'number' && response.data.code !== 0) {
-        Logger.error(`API返回错误码: ${response.data.code}, 错误消息: ${response.data.msg}`);
+        Logger.error(`API返回错误码: ${response.data.code}, HTTP: ${response.status}`);
         throw {
           status: response.status,
           err: response.data.msg || 'API返回错误码',
@@ -273,7 +273,7 @@ export abstract class BaseApiService {
       ]);
       // 处理认证相关错误（401, 403等 或 明确的 token 错误码）
       if (error instanceof AxiosError && error.response && tokenError.has(Number(error.response.data?.code))) {
-        Logger.warn(`认证失败 (${error.response.status}): ${endpoint}  ${JSON.stringify(error.response.data)}`);
+        Logger.warn(`认证失败 (${error.response.status}) code=${error.response.data?.code}`);
 
         // 获取配置和token缓存管理器
         const tokenCacheManager = TokenCacheManager.getInstance();

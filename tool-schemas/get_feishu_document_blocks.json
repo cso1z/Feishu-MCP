@@ -1,12 +1,29 @@
 {
   "name": "get_feishu_document_blocks",
-  "description": "Retrieves document blocks and their content. For embedded files, use file.token and file.name with download_feishu_attachments (transfer module). For Feishu wiki links (https://xxx.feishu.cn/wiki/xxx), use get_feishu_document_info first to obtain the documentId, then use that ID for editing operations.",
+  "description": "Read Docx or Wiki. Use text for bounded reading, attachments for file.token and file.name, raw for editing blocks.",
   "arguments": {
     "type": "object",
     "properties": {
       "documentId": {
         "type": "string",
         "description": "Document ID or URL (required). Supports the following formats:\n1. Standard document URL: https://xxx.feishu.cn/docs/xxx or https://xxx.feishu.cn/docx/xxx\n2. Direct document ID: e.g., JcKbdlokYoPIe0xDzJ1cduRXnRf"
+      },
+      "mode": {
+        "type": "string",
+        "enum": [
+          "raw",
+          "text",
+          "attachments"
+        ]
+      },
+      "offset": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "limit": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 32000
       }
     },
     "required": [

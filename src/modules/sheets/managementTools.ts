@@ -4,7 +4,11 @@ import { SpreadsheetSchema, RangeSchema, ValueRangeSchema } from './schemas.js';
 
 export const DimensionSchema = z
   .object({
-    sheetId: z.string().regex(/^[A-Za-z0-9_-]+$/),
+    sheetId: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]+$/)
+      .or(z.literal(''))
+      .default(''),
     majorDimension: z.enum(['ROWS', 'COLUMNS']),
     startIndex: z.number().int().min(0),
     endIndex: z.number().int().min(1),
@@ -14,7 +18,14 @@ export const DimensionSchema = z
     'endIndex is exclusive and must exceed startIndex.',
   );
 const spreadsheet = { spreadsheet: SpreadsheetSchema };
-const sheet = { ...spreadsheet, sheetId: z.string().regex(/^[A-Za-z0-9_-]+$/) };
+const sheet = {
+  ...spreadsheet,
+  sheetId: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]+$/)
+    .or(z.literal(''))
+    .default(''),
+};
 const condition = z.object({
   filter_type: z.string().min(1),
   compare_type: z.string().optional(),
